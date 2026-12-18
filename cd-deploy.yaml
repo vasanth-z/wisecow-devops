@@ -1,0 +1,99 @@
+# CD: after the CI workflow finishes successfully on main, deploy that exact
+# image to the Kubernetes cluster. This is the "challenge goal" of continuous
+# deployment.
+#
+# It needs one repository secret, KUBE_CONFIG: the base64-encoded kubeconfig of
+# the cluster to deploy to. See README section 7.
+#
+# HONEST LIMITATION: GitHub-hosted runners are machines on the internet. They
+# cannot reach a minikube cluster running on your own laptop, because that
+# cluster has no public address. This workflow therefore only works when the
+# cluster is reachable from the internet (a cloud cluster) or when you register
+# a self-hosted runner on the machine that runs the cluster. README section 7
+# explains both.
+
+name: CD - deploy to Kubernetes
+
+on:
+  workflow_run:
+    workflows: ["CI - build and push image"]
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag to deploy, e.g. sha-<40 char commit sha>. Empty = current commit.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# Never let two deploys run at the same time.
+concurrency:
+  group: deploy-wisecow
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Kubernetes
+    runs-on: ubuntu-latest
+    # Only deploy if the build actually succeeded (workflow_dispatch always runs).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Work out which image tag to deploy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.image_tag }}
+          CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          THIS_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="sha-$THIS_SHA"
+          else
+            # For workflow_run, github.sha is the current tip of main, which may
+            # be newer than the commit CI built. Use the built commit.
+            TAG="sha-$CI_HEAD_SHA"
+          fi
+          echo "IMAGE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Deploying image tag: $TAG"
+
+      - name: Write the kubeconfig from the KUBE_CONFIG secret
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "::error::Repository secret KUBE_CONFIG is not set. See README section 7."
+            exit 1
+          fi
+          mkdir -p "$HOME/.kube"
+          printf '%s' "$KUBE_CONFIG" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          kubectl version --client
+          kubectl cluster-info
+
+      - name: Apply the Kubernetes manifests
+        run: |
+          kubectl apply -f k8s/00-namespace.yaml
+          kubectl apply -f k8s/
+
+      - name: Roll out the newly built image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${IMAGE_TAG}"
+          kubectl -n wisecow set image deployment/wisecow "wisecow=${IMAGE}"
+          kubectl -n wisecow rollout status deployment/wisecow --timeout=180s
+
+      - name: Show what is running
+        if: always()
+        run: |
+          kubectl -n wisecow get pods -o wide
+          kubectl -n wisecow get ingress

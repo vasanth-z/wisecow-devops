@@ -1,0 +1,72 @@
+# CI: on every push, build the Docker image and push it to GitHub Container
+# Registry (GHCR). This is requirement 2 of the problem statement.
+#
+# Nothing needs to be configured for this to work: GitHub gives every workflow a
+# temporary token called GITHUB_TOKEN, and "packages: write" below lets it push
+# to the registry of this repository.
+
+name: CI - build and push image
+
+on:
+  push:
+    branches:
+      - '**'          # every branch, so every commit produces an image
+  workflow_dispatch:  # adds a "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  # github.repository is "owner/repo". It is overridden to lowercase in the
+  # first step, because GHCR rejects uppercase image names.
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-push:
+    name: Build and push to GHCR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Make the image name lowercase
+        run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Work out image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            # immutable tag that always points at this exact commit
+            type=sha,format=long
+            # moving tag that always points at the newest main build
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Show the tags that were pushed
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: echo "$TAGS"
