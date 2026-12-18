@@ -1,0 +1,26 @@
+# OPTIONAL / NOT USED FOR THE LOCAL DEMO.
+#
+# For a real domain with a public IP you would get a free, browser-trusted
+# certificate from Let's Encrypt instead of a self-signed one. Replace the
+# email and the Ingress host with your own, then:
+#
+#   kubectl apply -f k8s/optional/letsencrypt-clusterissuer.yaml
+#   kubectl -n wisecow annotate ingress wisecow \
+#     cert-manager.io/cluster-issuer=letsencrypt-prod --overwrite
+#
+# HTTP-01 challenge needs the domain to point at the ingress controller's
+# public IP, which is why this cannot work on a local minikube.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: svasanth2392005@gmail.com
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: nginx

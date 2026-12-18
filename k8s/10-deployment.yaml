@@ -1,0 +1,77 @@
+# A Deployment keeps N copies (pods) of the container running and replaces them
+# if they die. Kubernetes also uses it to roll out a new image version safely.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wisecow
+  namespace: wisecow
+  labels:
+    app: wisecow
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: wisecow
+  # During an update, start the new pod before stopping the old one, so the app
+  # never goes offline during a deploy.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: wisecow
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wisecow
+          # CHANGE THIS to match your GitHub username / repo if they differ.
+          # The CI workflow pushes to ghcr.io/<owner>/<repo>.
+          image: ghcr.io/vasanth-z/wisecow:latest
+          # "latest" can change under us, so always re-check the registry.
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 4499
+          # Requests/limits let the scheduler place the pod and stop one bad pod
+          # from eating the node. Values are small because the app is tiny.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            # The app writes a FIFO file into /app, so the filesystem cannot be
+            # read-only. If you wanted readOnlyRootFilesystem: true you would
+            # mount an emptyDir volume at /app.
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+          # Readiness: is the pod ready to receive traffic? If it fails, the
+          # Service takes this pod out of the load balancer.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          # Liveness: is the pod still alive? If it fails 3 times in a row,
+          # Kubernetes restarts the container.
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3

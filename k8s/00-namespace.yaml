@@ -1,0 +1,8 @@
+# Everything for the app lives in its own namespace so it is easy to find and
+# easy to delete ("kubectl delete namespace wisecow" removes the whole app).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wisecow
+  labels:
+    app: wisecow

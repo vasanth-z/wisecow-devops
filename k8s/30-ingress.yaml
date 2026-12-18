@@ -1,0 +1,36 @@
+# An Ingress is the HTTP(S) front door. It maps a hostname to a Service and,
+# with the tls: block below, tells the ingress controller to serve HTTPS using
+# the certificate stored in the "wisecow-tls" Secret.
+#
+# Needs an ingress controller (on minikube: "minikube addons enable ingress").
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: wisecow
+  namespace: wisecow
+  labels:
+    app: wisecow
+  annotations:
+    # Send HTTP visitors to HTTPS.
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # Only used on the cert-manager path: if cert-manager is installed it will
+    # create and renew the certificate in the wisecow-tls Secret automatically.
+    # If cert-manager is not installed this line is simply ignored.
+    cert-manager.io/cluster-issuer: "wisecow-selfsigned"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - wisecow.local
+      secretName: wisecow-tls
+  rules:
+    - host: wisecow.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: wisecow
+                port:
+                  name: http

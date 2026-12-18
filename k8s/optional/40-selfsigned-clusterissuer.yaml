@@ -1,0 +1,12 @@
+# OPTIONAL - only apply this file if you are using the cert-manager path
+# (see README section 6, option B). Skip it for the simple self-signed path.
+#
+# A ClusterIssuer tells cert-manager where to get certificates from.
+# "selfSigned" needs no internet and no domain name, which is why it is the
+# right choice for a local cluster.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: wisecow-selfsigned
+spec:
+  selfSigned: {}
