@@ -34,7 +34,7 @@ spec:
         - name: wisecow
           # CHANGE THIS to match your GitHub username / repo if they differ.
           # The CI workflow pushes to ghcr.io/<owner>/<repo>.
-          image: ghcr.io/vasanth-z/wisecow:latest
+          image: ghcr.io/vasanth-z/wisecow-devops:latest
           # "latest" can change under us, so always re-check the registry.
           imagePullPolicy: Always
           ports:
